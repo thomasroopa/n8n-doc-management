@@ -1,0 +1,230 @@
+{
+  "name": "Email Attachment → Google Drive Images",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "from:YOUR_EMAIL_HERE OR subject:\"SUBJECT_KEYWORD_HERE\""
+        },
+        "options": {
+          "dataPropertyAttachmentsPrefixName": "attachment_",
+          "downloadAttachments": true
+        }
+      },
+      "id": "f333f6fb-0a50-49de-bd8e-7fcf46c8a1d3",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -208,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "name": "={{new Date().toISOString().split('T')[0]}}",
+        "driveId": {
+          "__rl": true,
+          "value": "MY_DRIVE_NAME",
+          "mode": "list",
+          "cachedResultName": "MY_DRIVE_NAME",
+          "cachedResultUrl": "https://drive.google.com/drive/my-drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": "/ (Root folder)"
+        },
+        "options": {}
+      },
+      "id": "974e90e8-a8d2-4120-a4eb-5e5f9eca3c66",
+      "name": "Create folder",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        144,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter image URLs from email HTML\n\n// Generic exclusion list\nconst exclusions = ['logo','icon','appstore','playstore','timeline','generic'];\n\n// Get folder info\nconst inputItem = $('Create folder').first().json;\nconst folderId = inputItem.id;\nconst folderDateName = inputItem.name;\n\n// Get HTML from Gmail\nconst htmlContent = $('Gmail Trigger').first().json.html || '';\n\n// Extract img src\nconst matches = [...htmlContent.matchAll(/<img[^>]+src=[\"']([^\"']+)[\"']/gi)];\n\nconst newItems = [];\n\nfor (const match of matches) {\n    let imageUrl = match[1];\n    if (!imageUrl?.startsWith('http')) continue;\n    \n    imageUrl = imageUrl.replace(/&amp;/g, '&');\n    \n    if (exclusions.some(ex => imageUrl.toLowerCase().includes(ex))) continue;\n    \n    const fileName = `img_${Date.now()}_${Math.floor(Math.random()*1e9)}.jpg`;\n    \n    newItems.push({json: {folderId, folderDateName, extractedImageUrl: imageUrl, fileName}});\n}\n\nreturn newItems;"
+      },
+      "id": "261ec1d8-f326-4760-a9da-018a4606d296",
+      "name": "Filter Images from Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.extractedImageUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "file"
+            }
+          }
+        }
+      },
+      "id": "bd7d832f-2e26-4e44-8489-b51a11b2fef0",
+      "name": "Download Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        496,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nfor (const item of items) {\n  if (item.binary?.file?.mimeType) {\n    let mime = item.binary.file.mimeType.toLowerCase();\n    if (mime.startsWith('image/')) {\n      if (mime === 'image/jpg') mime = 'image/jpeg';\n      item.binary.file.mimeType = mime;\n    }\n  }\n}\nreturn items;"
+      },
+      "id": "893db8e6-55d1-4b0e-9af0-c964e5c10099",
+      "name": "Normalize Image MIME Type",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "root",
+          "cachedResultName": "/ (Root folder)"
+        },
+        "options": {}
+      },
+      "id": "42d3531e-66d3-4b74-8717-36f4d9561d60",
+      "name": "Upload to Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        848,
+        -80
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "API account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputItems = $input.all();\nif (inputItems.length === 0) {\n    return [];\n}\nconst gmailItem = inputItems[0].json;\n\nconst subject = gmailItem.subject || '';\nlet dateString = null;\n\nconst dateMatch = subject.match(/(\\d{4}-\\d{2}-\\d{2})/); // YYYY-MM-DD\n\nif (dateMatch) {\n    dateString = dateMatch[1];\n} else {\n    dateString = DateTime.fromISO(gmailItem.date).toFormat('yyyy-MM-dd');\n}\n\ninputItems[0].json.folderDateName = dateString;\n\nreturn inputItems;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -80
+      ],
+      "id": "7daf5e1f-d738-4bec-b8d1-6113919b0ea5",
+      "name": "Extract Date from Subject"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Date from Subject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create folder": {
+      "main": [
+        [
+          {
+            "node": "Filter Images from Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Images from Email": {
+      "main": [
+        [
+          {
+            "node": "Download Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Image": {
+      "main": [
+        [
+          {
+            "node": "Normalize Image MIME Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Image MIME Type": {
+      "main": [
+        [
+          {
+            "node": "Upload to Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Date from Subject": {
+      "main": [
+        [
+          {
+            "node": "Create folder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a652d7c8-6cbb-4c84-8557-c8d12336deba",
+  "meta": {
+    "instanceId": "95c9060f2212aebaf9b21c9a6d9bd13a7448bc53c8744802106ba22844f151f9"
+  },
+  "id": "Ui9TJm9qavbq2M12",
+  "tags": []
+}
